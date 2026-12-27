@@ -190,7 +190,7 @@ cmake --build build --config Release --target extract_tickets
 
 ## 六、一键构建并打包
 
-仓库根目录的 `build-package.bat` 会按传入 tag 构建 Release / Debug，并生成两个压缩包（默认输出到 `dist\`，可用 `OUT_DIR` 覆盖）：
+仓库根目录的 `build-package.bat` 只负责打包（不执行构建），直接取 `build\Release\` 与 `build\Debug\` 里已有的三个 DLL，按传入 tag 生成两个压缩包（默认输出到 `dist\`，可用 `OUT_DIR` 覆盖）：
 
 ```powershell
 .\build-package.bat 1.6.0
@@ -201,6 +201,6 @@ cmake --build build --config Release --target extract_tickets
 - `dist\OpenSteamTool-1.6.0-Release.zip` — 含 `dwmapi.dll`、`OpenSteamTool.dll`、`xinput1_4.dll`
 - `dist\OpenSteamTool-1.6.0-Debug.zip` — 含同名三个 DLL 的 Debug 版
 
-不传参数直接运行会提示输入 tag；tag 会同时写入 `OPENSTEAMTOOL_VERSION` 嵌入 DLL。打包使用 Windows 自带的 `tar.exe`（`-a` 按 `.zip` 扩展名生成 zip）。
+不传参数直接运行会提示输入 tag；若 `build\Release\` 或 `build\Debug\` 缺少任一 DLL 会直接报错。打包使用 Windows 自带的 `%SystemRoot%\System32\tar.exe`（`-a` 按 `.zip` 扩展名生成 zip），避免被 Git 的 GNU tar 抢先。
 
 > **批处理编码提示**：`cmd.exe` 默认按系统 ANSI 代码页（中文 Windows 通常为 GBK）读取 `.bat`。若自行修改 `.bat` 并写入中文注释/提示，UTF-8 无 BOM 文件会导致命令解析错乱；保持 `.bat` 内容为纯 ASCII，或另存为带 BOM 的 UTF-8 并在首行加 `chcp 65001 >nul`。

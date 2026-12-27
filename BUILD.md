@@ -19,35 +19,44 @@
 
 ## 二、标准构建步骤
 
-1. 从开始菜单打开与已装 VS 版本对应的 **Developer PowerShell for VS <版本>**（或 **x64 Native Tools Command Prompt for VS <版本>**）。**不要直接用普通 PowerShell / CMD**，否则找不到 `cmake`、`ninja`、`cl`。
-2. 切换到仓库根目录：
+### 方式 A（推荐）：x64 Native Tools Command Prompt for VS
 
-   ```powershell
-   Set-Location <项目根目录>
-   ```
+开始菜单搜索并打开 **x64 Native Tools Command Prompt for VS <版本>**。这是 **CMD 窗口**，启动时会显示 `[vcvarsall.bat] Environment initialized for: 'x64'`，说明已是 x64 环境。在该窗口中使用 **CMD 语法**（不能用 `Set-Location` 等 PowerShell 命令）：
 
-3. 若本机 VS 自带的 CMake 版本较新（如 4.x 且未默认启用 C++ 异常，判断方法见坑 3），先配置一次：
+```cmd
+cd /d <项目根目录>
+echo %LIB%
+cmake -S src -B build -G "Ninja Multi-Config" -DCMAKE_CXX_FLAGS="/EHsc"
+build.bat
+```
 
-   ```powershell
-   cmake -S src -B build -G "Ninja Multi-Config" -DCMAKE_CXX_FLAGS="/EHsc"
-   ```
+其中 `echo %LIB%` 应包含 `\lib\x64` 与 `\um\x64`；若包含 `\x86` 则是环境不对（见坑 6）。第三步的 `-DCMAKE_CXX_FLAGS="/EHsc"` 用于兼容较新的 VS/CMake（见坑 3），也可跳过直接运行 `build.bat`。
 
-   若未出现坑 3 的编译错误，可跳过此步，直接运行 `build.bat`（它会自动配置）。
+只构建 Release 或调整生成器（CMD 语法，详见 `build.bat` 头部注释）：
 
-4. 运行仓库自带的构建脚本：
+```cmd
+set CONFIGS=Release
+build.bat
+```
 
-   ```powershell
-   .\build.bat
-   ```
+### 方式 B：Developer PowerShell for VS（需手动切 x64）
 
-   `build.bat` 默认构建 `Release` 与 `Debug` 两个配置，并额外构建 `extract_tickets` 工具。可通过环境变量调整（详见 `build.bat` 头部注释）：
+开始菜单的 **Developer PowerShell for VS <版本>** 默认为 **x86**，必须先切到 x64（见坑 6），再用 **PowerShell 语法**：
 
-   ```powershell
-   $env:CONFIGS = "Release"   # 只构建 Release，默认 "Release Debug"
-   $env:ARCH = "x64"          # 默认 x64
-   $env:GENERATOR = "Ninja Multi-Config"  # 可留空自动检测
-   .\build.bat
-   ```
+```powershell
+$vs = '<VS安装目录>'
+Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+Enter-VsDevShell -VsInstallPath $vs -DevCmdArguments '-arch=x64' -SkipAutomaticLocation
+
+Set-Location <项目根目录>
+echo $env:LIB          # 应含 \lib\x64 与 \um\x64，不含 \x86
+cmake -S src -B build -G "Ninja Multi-Config" -DCMAKE_CXX_FLAGS="/EHsc"
+.\build.bat
+```
+
+> **CMD 与 PowerShell 语法对照**：`cd /d <路径>` ↔ `Set-Location <路径>`；`echo %LIB%` ↔ `echo $env:LIB`；`set CONFIGS=Release` ↔ `$env:CONFIGS = "Release"`；`build.bat` ↔ `.\build.bat`；`del` ↔ `Remove-Item`。本文其余示例默认 PowerShell 语法，若使用方式 A 的 CMD 窗口请按此对照转换。
+
+`build.bat` 默认构建 `Release` 与 `Debug` 两个配置，并额外构建 `extract_tickets` 工具。
 
 5. 构建产物（看到 `[OK] Build completed successfully.` 即成功）：
 
@@ -156,6 +165,24 @@ $env:PATH    += ";$sdk\bin\$v\x64"
 $env:INCLUDE += ";$sdk\Include\$v\um;$sdk\Include\$v\ucrt;$sdk\Include\$v\shared;$sdk\Include\$v\winrt;$sdk\Include\$v\cppwinrt"
 $env:LIB     += ";$sdk\Lib\$v\um\x64;$sdk\Lib\$v\ucrt\x64"
 ```
+
+### 坑 6：开始菜单的「Developer PowerShell for VS」默认 x86，链接时报 LNK4272 / 大量 LNK2019
+
+现象：直接打开开始菜单的 `Developer PowerShell for VS` 运行 `build.bat`，在链接 `OpenSteamTool.dll` 时出现大量 `LNK2019 / LNK2001: 无法解析的外部符号`（`operator delete[]`、`fclose`、`strtoul`、`__acrt_iob_func`、`__imp_GetCurrentProcessId` 等），并伴随：
+
+```text
+...\Windows Kits\10\lib\...\um\x86\kernel32.lib : warning LNK4272: 库计算机类型“x86”与目标计算机类型“x64”冲突
+...\VC\Tools\MSVC\...\lib\x86\libcpmtd.lib : warning LNK4272: 库计算机类型“x86”与目标计算机类型“x64”冲突
+Debug\OpenSteamTool.dll : fatal error LNK1120: 447 个无法解析的外部命令
+```
+
+原因：开始菜单的通用 `Developer PowerShell for VS` 快捷方式默认初始化 **x86** 环境（`LIB` 指向 `lib\x86`、`um\x86`，`cl.exe` 是 `HostX86\x86`）。若 `build\` 中已有之前 x64 配置留下的 `CMakeCache.txt`，CMake 会继续按 x64 目标编译，链接时却从环境变量 `LIB` 取到 x86 的系统库，于是符号解析全乱。
+
+解决：
+
+1. 确认当前环境：PowerShell 用 `echo $env:LIB`，CMD 用 `echo %LIB%`，看是否含 `\x86`。
+2. 改用方式 A 的 `x64 Native Tools Command Prompt for VS`（CMD），或按方式 B 在 Developer PowerShell 中切到 x64；确认 `LIB` 含 `\lib\x64`、`\um\x64`，`where cl` 显示 `HostX64\x64\cl.exe`。
+3. 删除旧缓存 `build\CMakeCache.txt`（CMD：`del build\CMakeCache.txt`；PowerShell：`Remove-Item build\CMakeCache.txt`；或删整个 `build\` 目录，`.deps\` 依赖缓存不用删），再运行 `build.bat`。
 
 ## 四、定位本机路径
 
